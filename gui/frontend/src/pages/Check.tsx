@@ -12,11 +12,12 @@ import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { FolderOpen, File, Loader2, CheckCircle, XCircle, X } from 'lucide-react';
-import { SelectTorrentFile, SelectPath, SelectFile, VerifyTorrent } from '../../wailsjs/go/main/App';
+import { SelectTorrentFile, SelectPath, SelectFile, VerifyTorrent, CancelVerify } from '../../wailsjs/go/main/App';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { main } from '../../wailsjs/go/models';
 import { useFileDrop } from '@/hooks/useFileDrop';
 import { DropOverlay } from '@/components/ui/drop-overlay';
+import { isCancelled } from '@/lib/utils';
 
 type VerifyRequest = main.VerifyRequest;
 type VerifyResult = main.VerifyResult;
@@ -74,6 +75,7 @@ export function CheckPage() {
   const [torrentPath, setTorrentPath] = useState(savedState.torrentPath ?? '');
   const [contentPath, setContentPath] = useState(savedState.contentPath ?? '');
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [error, setError] = useState('');
@@ -165,11 +167,21 @@ export function CheckPage() {
       const res = await VerifyTorrent(req);
       setResult(res as VerifyResult);
     } catch (e) {
-      setError(String(e));
+      if (isCancelled(e)) {
+        toast('Check cancelled');
+      } else {
+        setError(String(e));
+      }
     } finally {
       setIsVerifying(false);
+      setIsCancelling(false);
       setProgress(null);
     }
+  };
+
+  const handleCancel = () => {
+    setIsCancelling(true);
+    CancelVerify();
   };
 
   return (
@@ -338,9 +350,15 @@ export function CheckPage() {
       </div>
 
       <div className="bg-background p-4 flex justify-end gap-2">
-        <Button variant="outline" onClick={handleReset} disabled={isVerifying}>
-          Reset
-        </Button>
+        {isVerifying ? (
+          <Button variant="outline" onClick={handleCancel} disabled={isCancelling}>
+            {isCancelling ? 'Cancelling...' : 'Cancel'}
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={handleReset}>
+            Reset
+          </Button>
+        )}
         <Button onClick={handleVerify} disabled={isVerifying || !torrentPath || !contentPath}>
           {isVerifying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {isVerifying ? 'Verifying...' : 'Verify Torrent'}

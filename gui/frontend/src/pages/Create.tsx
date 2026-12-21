@@ -17,13 +17,13 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { FolderOpen, File, Plus, X, Loader2, ChevronDown, Sparkles, FileSearch, AlertTriangle } from 'lucide-react';
-import { SelectPath, SelectFile, CreateTorrent, ListPresets, ResolveCreate, PlanCreate, InspectTorrent } from '../../wailsjs/go/main/App';
+import { SelectPath, SelectFile, CreateTorrent, CancelCreate, ListPresets, ResolveCreate, PlanCreate, InspectTorrent } from '../../wailsjs/go/main/App';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { getEffectiveWorkers } from './Settings';
 import { useFileDrop } from '@/hooks/useFileDrop';
 import { DropOverlay } from '@/components/ui/drop-overlay';
 import { OriginHint } from '@/components/ui/origin-hint';
-import { formatPieceSize, pieceLengthOptions } from '@/lib/utils';
+import { formatPieceSize, isCancelled, pieceLengthOptions } from '@/lib/utils';
 
 import { main, torrent } from '../../wailsjs/go/models';
 
@@ -239,6 +239,7 @@ export function CreatePage() {
 
   const [presets, setPresets] = useState<string[]>([]);
   const [isCreating, setIsCreating] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [result, setResult] = useState<TorrentResultType | null>(null);
   const [error, setError] = useState('');
@@ -524,11 +525,22 @@ export function CreatePage() {
         console.error('Failed to save result to localStorage:', e);
       }
     } catch (e) {
-      setError(String(e));
+      if (isCancelled(e)) {
+        setDialogOpen(false);
+        toast('Create cancelled');
+      } else {
+        setError(String(e));
+      }
     } finally {
       setIsCreating(false);
+      setIsCancelling(false);
       setProgress(null);
     }
+  };
+
+  const handleCancel = () => {
+    setIsCancelling(true);
+    CancelCreate();
   };
 
   return (
@@ -948,6 +960,11 @@ export function CreatePage() {
                   </div>
                 )}
               </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={handleCancel} disabled={isCancelling}>
+                  {isCancelling ? 'Cancelling...' : 'Cancel'}
+                </Button>
+              </DialogFooter>
             </>
           ) : result ? (
             <>

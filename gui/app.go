@@ -23,12 +23,17 @@ import (
 
 // App struct holds the application state
 type App struct {
-	ctx     context.Context
 	version string
 
-	mu     sync.Mutex     // guards ctx and launch
-	launch *LaunchCommand // pending command from the command line
+	mu           sync.Mutex // guards the fields below
+	ctx          context.Context
+	launch       *LaunchCommand // pending command from the command line
+	cancelCreate *context.CancelFunc
+	cancelVerify *context.CancelFunc
 }
+
+// The frontend matches the message of errCancelled.
+var errCancelled = errors.New("cancelled")
 
 // NewApp creates a new App application struct
 func NewApp(version string) *App {
@@ -40,6 +45,72 @@ func (a *App) startup(ctx context.Context) {
 	a.mu.Lock()
 	a.ctx = ctx
 	a.mu.Unlock()
+}
+
+// startRun returns a context that cancelRun(slot) cancels, and a func that
+// ends the run.
+func (a *App) startRun(slot **context.CancelFunc) (context.Context, func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	own := &cancel
+	*slot = own
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		if *slot == own {
+			*slot = nil
+		}
+		a.mu.Unlock()
+	}
+}
+
+func (a *App) cancelRun(slot **context.CancelFunc) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if *slot != nil {
+		(**slot)()
+	}
+}
+
+func runError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return errCancelled
+	}
+	return err
+}
+
+func (a *App) emitProgress(event string, completed, total int, hashRate float64) {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil {
+		return
+	}
+	percent := 0.0
+	if total > 0 {
+		percent = float64(completed) / float64(total) * 100
+	}
+	runtime.EventsEmit(ctx, event, ProgressEvent{
+		Completed: completed,
+		Total:     total,
+		HashRate:  hashRate,
+		Percent:   percent,
+	})
+}
+
+// CancelCreate stops the running create. It does nothing when no create runs.
+func (a *App) CancelCreate() {
+	a.cancelRun(&a.cancelCreate)
+}
+
+// CancelVerify stops the running verify. It does nothing when no verify runs.
+func (a *App) CancelVerify() {
+	a.cancelRun(&a.cancelVerify)
 }
 
 // ProgressEvent represents progress data sent to the frontend
@@ -342,29 +413,19 @@ func (a *App) PlanCreate(req CreateRequest) (*torrent.CreatePlan, error) {
 
 // CreateTorrent creates a new torrent file
 func (a *App) CreateTorrent(req CreateRequest) (*TorrentResult, error) {
+	ctx, done := a.startRun(&a.cancelCreate)
+	defer done()
 	opts, err := a.createOptions(req)
 	if err != nil {
 		return nil, err
 	}
 	opts.ProgressCallback = func(completed, total int, hashRate float64) {
-		if a.ctx == nil {
-			return
-		}
-		percent := 0.0
-		if total > 0 {
-			percent = float64(completed) / float64(total) * 100
-		}
-		runtime.EventsEmit(a.ctx, "create:progress", ProgressEvent{
-			Completed: completed,
-			Total:     total,
-			HashRate:  hashRate,
-			Percent:   percent,
-		})
+		a.emitProgress("create:progress", completed, total, hashRate)
 	}
 
-	info, err := torrent.Create(opts)
+	info, err := torrent.CreateContext(ctx, opts)
 	if err != nil {
-		return nil, err
+		return nil, runError(err)
 	}
 
 	var seasonPackInfo *SeasonPackInfo
@@ -484,6 +545,8 @@ func (a *App) InspectTorrent(path string) (*InspectResult, error) {
 
 // VerifyTorrent verifies torrent data against local files
 func (a *App) VerifyTorrent(req VerifyRequest) (*VerifyResult, error) {
+	ctx, done := a.startRun(&a.cancelVerify)
+	defer done()
 	if req.TorrentPath == "" {
 		return nil, errors.New("torrent path is required")
 	}
@@ -496,25 +559,13 @@ func (a *App) VerifyTorrent(req VerifyRequest) (*VerifyResult, error) {
 		ContentPath: req.ContentPath,
 		Quiet:       true,
 		ProgressCallback: func(completed, total int, hashRate float64) {
-			if a.ctx == nil {
-				return
-			}
-			percent := 0.0
-			if total > 0 {
-				percent = float64(completed) / float64(total) * 100
-			}
-			runtime.EventsEmit(a.ctx, "verify:progress", ProgressEvent{
-				Completed: completed,
-				Total:     total,
-				HashRate:  hashRate, // Already in MiB/s from torrent package
-				Percent:   percent,
-			})
+			a.emitProgress("verify:progress", completed, total, hashRate)
 		},
 	}
 
-	result, err := torrent.VerifyData(opts)
+	result, err := torrent.VerifyDataContext(ctx, opts)
 	if err != nil {
-		return nil, err
+		return nil, runError(err)
 	}
 
 	// Normalise so an empty list marshals to [] not null

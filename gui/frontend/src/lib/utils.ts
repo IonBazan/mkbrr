@@ -21,3 +21,7 @@ export function pieceLengthOptions(range: { min: number; max: number } | null | 
   }
   return options;
 }
+
+export function isCancelled(e: unknown): boolean {
+  return (e instanceof Error ? e.message : String(e)) === 'cancelled';
+}

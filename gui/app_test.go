@@ -4,6 +4,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobrr/go-torrent/bencode"
 
@@ -902,4 +905,129 @@ func stringValue(v any) string {
 func settingsString(s torrent.CreateSettings) string {
 	return fmt.Sprintf("comment %q source %q private %v no date %v no creator %v entropy %v trackers %v web seeds %v",
 		*s.Comment, *s.Source, *s.IsPrivate, *s.NoDate, *s.NoCreator, *s.Entropy, s.TrackerURLs, s.WebSeeds)
+}
+
+func writeSparseFile(t *testing.T, path string, size int64) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cancelWhenRunning waits until a run is registered in slot, then calls
+// cancel, and returns the error of the run.
+func cancelWhenRunning(t *testing.T, app *App, slot **context.CancelFunc, cancel func(), run func() error) error {
+	t.Helper()
+	errc := make(chan error, 1)
+	go func() { errc <- run() }()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		app.mu.Lock()
+		running := *slot != nil
+		app.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("run did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not stop after cancel")
+		return nil
+	}
+}
+
+func TestCancelCreate(t *testing.T) {
+	dir := t.TempDir()
+	content := filepath.Join(dir, "large.bin")
+	writeSparseFile(t, content, 1<<40)
+	outDir := filepath.Join(dir, "out")
+	app := NewApp("test")
+
+	err := cancelWhenRunning(t, app, &app.cancelCreate, app.CancelCreate, func() error {
+		_, err := app.CreateTorrent(CreateRequest{
+			Path:           content,
+			CreateSettings: torrent.CreateSettings{OutputDir: &outDir},
+		})
+		return err
+	})
+	if !errors.Is(err, errCancelled) {
+		t.Fatalf("err = %v, want %v", err, errCancelled)
+	}
+	entries, _ := os.ReadDir(outDir)
+	if len(entries) != 0 {
+		t.Errorf("output folder has %d entries after cancel, want none", len(entries))
+	}
+	if app.cancelCreate != nil {
+		t.Error("cancel func kept after the run ended")
+	}
+}
+
+func TestCancelVerify(t *testing.T) {
+	const size, pieceLength = int64(1 << 40), int64(16 << 20)
+	dir := t.TempDir()
+	content := filepath.Join(dir, "large.bin")
+	writeSparseFile(t, content, size)
+
+	data, err := bencode.Marshal(map[string]any{
+		"info": map[string]any{
+			"name":         "large.bin",
+			"length":       size,
+			"piece length": pieceLength,
+			"pieces":       string(make([]byte, 20*(size/pieceLength))),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	torrentPath := filepath.Join(dir, "large.torrent")
+	if err := os.WriteFile(torrentPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+
+	err = cancelWhenRunning(t, app, &app.cancelVerify, app.CancelVerify, func() error {
+		_, err := app.VerifyTorrent(VerifyRequest{TorrentPath: torrentPath, ContentPath: content})
+		return err
+	})
+	if !errors.Is(err, errCancelled) {
+		t.Fatalf("err = %v, want %v", err, errCancelled)
+	}
+	if app.cancelVerify != nil {
+		t.Error("cancel func kept after the run ended")
+	}
+}
+
+func TestCancelWithoutRunIsNoOp(t *testing.T) {
+	dir := t.TempDir()
+	content := filepath.Join(dir, "Movie")
+	writeFile(t, filepath.Join(content, "main.mkv"), 64<<10)
+	app := NewApp("test")
+
+	app.CancelCreate()
+	app.CancelVerify()
+
+	res, err := app.CreateTorrent(CreateRequest{Path: content})
+	if err != nil {
+		t.Fatalf("CreateTorrent after cancel without run: %v", err)
+	}
+	if _, err := app.VerifyTorrent(VerifyRequest{TorrentPath: res.Path, ContentPath: content}); err != nil {
+		t.Fatalf("VerifyTorrent after cancel without run: %v", err)
+	}
 }
