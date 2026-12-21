@@ -596,25 +596,15 @@ func (v *pieceVerifier) verifyPieceRange(ctx context.Context, startPiece, endPie
 				closeReader()
 				f, err := os.OpenFile(file.path, os.O_RDONLY, 0)
 				if err != nil {
-					v.badPieces.Add(1)
-					v.mutex.Lock()
-					v.badPieceIndices = append(v.badPieceIndices, pieceIndex)
-					v.mutex.Unlock()
-					goto nextPiece
+					return fmt.Errorf("failed to open file %s: %w", file.path, err)
 				}
 				reader = &fileReader{file: f, position: 0}
 				readerIndex = fIdx
 			}
 
 			if reader.position != readStartInFile {
-				_, err := reader.file.Seek(readStartInFile, io.SeekStart)
-				if err != nil {
-					closeReader()
-					v.badPieces.Add(1)
-					v.mutex.Lock()
-					v.badPieceIndices = append(v.badPieceIndices, pieceIndex)
-					v.mutex.Unlock()
-					goto nextPiece
+				if _, err := reader.file.Seek(readStartInFile, io.SeekStart); err != nil {
+					return fmt.Errorf("failed to seek in file %s: %w", file.path, err)
 				}
 				reader.position = readStartInFile
 			}
