@@ -5,6 +5,7 @@ package trackers
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -324,14 +325,30 @@ var trackerConfigs = []Rules{
 
 // Lookup returns the rules for a tracker URL.
 func Lookup(trackerURL string) (Rules, bool) {
+	host := hostOf(trackerURL)
+	if host == "" {
+		return Rules{}, false
+	}
 	for _, r := range trackerConfigs {
-		for _, url := range r.URLs {
-			if strings.Contains(trackerURL, url) {
+		for _, h := range r.URLs {
+			if host == h || strings.HasSuffix(host, "."+h) {
 				return r, true
 			}
 		}
 	}
 	return Rules{}, false
+}
+
+func hostOf(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "://") {
+		s = "//" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 }
 
 // DefaultPieceSizeRanges defines the default piece size calculation ranges

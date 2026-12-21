@@ -10,7 +10,7 @@ mkbrr automatically detects tracker requirements based on the announce URL and a
 
 ## How it Works
 
-When creating a torrent, `mkbrr` compares the provided tracker URL against an internal list of configurations. If a match is found, it applies the corresponding rules:
+When creating a torrent, `mkbrr` compares the host of the provided tracker URL against an internal list of configurations. The host matches when it is a known tracker host or a subdomain of one, such as `tracker.example.org` for `example.org`. The match ignores case and the port. A known host elsewhere in the URL, such as in the path or the query, does not match. If a match is found, it applies the corresponding rules:
 
 <CardGroup cols={3}>
   <Card title="Piece Length" icon="puzzle-piece">

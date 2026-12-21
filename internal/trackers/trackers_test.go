@@ -484,3 +484,44 @@ func TestPieceLengthBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestLookup_MatchesHost(t *testing.T) {
+	tests := []struct {
+		name       string
+		trackerURL string
+		wantSource string
+		wantFound  bool
+	}{
+		{"exact host", "https://aither.cc/announce/abc123", "Aither", true},
+		{"uppercase host", "https://Aither.CC/announce/abc123", "Aither", true},
+		{"subdomain", "https://tracker.aither.cc/announce/abc123", "Aither", true},
+		{"port", "https://aither.cc:8443/announce/abc123", "Aither", true},
+		{"trailing dot", "https://aither.cc./announce/abc123", "Aither", true},
+		{"no scheme", "aither.cc/announce/abc123", "Aither", true},
+		{"udp scheme", "udp://tracker.torrentleech.org:2710/announce", "TorrentLeech.org", true},
+		{"look-alike host", "https://notaither.cc/announce/abc123", "", false},
+		{"known host as prefix of another host", "https://aither.cc.example.org/announce", "", false},
+		{"known host in path", "https://example.org/aither.cc/announce", "", false},
+		{"known host in query", "https://example.org/announce?ref=hdbits.org", "", false},
+		{"known host in userinfo", "https://hdbits.org@example.org/announce", "", false},
+		{"empty", "", "", false},
+		{"unparseable", "https://aither.cc:port/announce", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rules, found := Lookup(tt.trackerURL)
+			assert.Equal(t, tt.wantFound, found)
+			assert.Equal(t, tt.wantSource, rules.DefaultSource)
+		})
+	}
+}
+
+func TestTrackerConfigURLsAreBareHosts(t *testing.T) {
+	for _, config := range trackerConfigs {
+		for _, h := range config.URLs {
+			assert.Equal(t, h, hostOf(h), "tracker config entry %q must be a lower-case host", h)
+			assert.NotContains(t, h, "/", "tracker config entry %q must be a host, not a URL", h)
+		}
+	}
+}
