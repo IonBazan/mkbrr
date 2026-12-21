@@ -741,6 +741,12 @@ func TestCreateTorrent_SingleFilePatterns(t *testing.T) {
 			name:            "include matching single file",
 			includePatterns: []string{"*.mkv"},
 		},
+		{
+			name:            "include and exclude matching single file",
+			includePatterns: []string{"*.mkv"},
+			excludePatterns: []string{"movie*"},
+			wantErr:         true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -768,6 +774,31 @@ func TestCreateTorrent_SingleFilePatterns(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateTorrent_IncludeAndExcludePatterns(t *testing.T) {
+	rootDir := t.TempDir()
+	for _, name := range []string{"movie.mkv", "movie.sample.mkv", "Sample/clip.mkv", "movie.nfo", "Subs/movie.srt"} {
+		path := filepath.Join(rootDir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(name), 0o644))
+	}
+
+	tor, err := CreateTorrent(CreateOptions{
+		Path:            rootDir,
+		IncludePatterns: []string{"*.mkv,*.srt"},
+		ExcludePatterns: []string{"*sample*"},
+		NoCreator:       true,
+		NoDate:          true,
+	})
+	require.NoError(t, err)
+
+	files := tor.GetInfo().Files
+	paths := make([]string, 0, len(files))
+	for _, f := range files {
+		paths = append(paths, strings.Join(f.Path, "/"))
+	}
+	assert.ElementsMatch(t, []string{"movie.mkv", "Subs/movie.srt"}, paths)
 }
 
 type outputPathCase struct {

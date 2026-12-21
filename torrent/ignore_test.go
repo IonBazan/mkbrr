@@ -376,7 +376,7 @@ func TestShouldIgnoreEntry(t *testing.T) {
 
 		// Include patterns with directories
 		{
-			name:            "include patterns - directories always traversed",
+			name:            "include patterns - directories traversed",
 			relPath:         "Season1",
 			isDir:           true,
 			includePatterns: []string{"*.mkv"},
@@ -388,6 +388,22 @@ func TestShouldIgnoreEntry(t *testing.T) {
 			isDir:           true,
 			includePatterns: []string{"*.mkv"},
 			wantIgnore:      false, // Should still traverse
+		},
+		{
+			name:            "include patterns - excluded directory skipped",
+			relPath:         "Sample",
+			isDir:           true,
+			excludePatterns: []string{"*sample*"},
+			includePatterns: []string{"*.mkv"},
+			wantIgnore:      true,
+		},
+		{
+			name:            "include patterns - recursive exclude skips nested directory",
+			relPath:         "Movie/Extras",
+			isDir:           true,
+			excludePatterns: []string{"**/extras/**"},
+			includePatterns: []string{"*.mkv"},
+			wantIgnore:      true,
 		},
 
 		// Comma-separated patterns
@@ -506,12 +522,36 @@ func TestShouldIgnoreEntry(t *testing.T) {
 			wantIgnore:      true,
 		},
 		{
-			name:            "include match keeps file even when exclude also matches",
-			relPath:         "sample.mkv",
+			name:            "exclude removes file that matches include",
+			relPath:         "movie.sample.mkv",
 			isDir:           false,
-			excludePatterns: []string{"sample*"},
+			excludePatterns: []string{"*sample*"},
+			includePatterns: []string{"*.mkv"},
+			wantIgnore:      true,
+		},
+		{
+			name:            "include match kept when exclude does not match",
+			relPath:         "movie.mkv",
+			isDir:           false,
+			excludePatterns: []string{"*sample*"},
 			includePatterns: []string{"*.mkv"},
 			wantIgnore:      false,
+		},
+		{
+			name:            "file outside include ignored even when exclude does not match",
+			relPath:         "movie.nfo",
+			isDir:           false,
+			excludePatterns: []string{"*sample*"},
+			includePatterns: []string{"*.mkv"},
+			wantIgnore:      true,
+		},
+		{
+			name:            "exclude path pattern removes included file in subdir",
+			relPath:         "Sample/clip.mkv",
+			isDir:           false,
+			excludePatterns: []string{"**/sample/**"},
+			includePatterns: []string{"*.mkv"},
+			wantIgnore:      true,
 		},
 
 		// Regression: pattern with specific file should NOT skip entire directory

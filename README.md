@@ -251,11 +251,8 @@ mkbrr create path/to/file -t https://example-tracker.com/announce --name "Your t
 
 > [!NOTE]
 > The exclude and include patterns feature supports standard glob pattern matching (like `*` for any number of characters, `?` for a single character) and is case-insensitive.
-> **Precedence:** Inclusion patterns (`--include`) take precedence.
-> - If `--include` is used:
->   - A file matching an `--include` pattern is **always kept**, even if it also matches an `--exclude` pattern.
->   - A file *not* matching any `--include` pattern is **always ignored**.
-> - If `--include` is *not* used, then only `--exclude` patterns are considered, and matching files are ignored.
+> - If `--include` is used, a file *not* matching any `--include` pattern is **always ignored**.
+> - A file or folder matching an `--exclude` pattern is **always ignored**, even if it also matches an `--include` pattern.
 >
 > The `--workers` flag controls the number of concurrent threads used for hashing.
 > - `--workers 0` (or omitting the flag) uses automatic logic to determine the optimal number based on your system.

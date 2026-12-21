@@ -180,15 +180,10 @@ func compilePatternGroups(groups []string) []compiledPattern {
 }
 
 func newIgnoreMatcher(excludePatterns, includePatterns []string) ignoreMatcher {
-	hasIncludes := len(includePatterns) > 0
-	if hasIncludes {
-		return ignoreMatcher{
-			includes:    compilePatternGroups(includePatterns),
-			hasIncludes: true,
-		}
-	}
 	return ignoreMatcher{
-		excludes: compilePatternGroups(excludePatterns),
+		includes:    compilePatternGroups(includePatterns),
+		excludes:    compilePatternGroups(excludePatterns),
+		hasIncludes: len(includePatterns) > 0,
 	}
 }
 
@@ -218,20 +213,21 @@ func (m ignoreMatcher) shouldIgnore(relPath string, isDir bool) (bool, error) {
 		}
 	}
 
-	if m.hasIncludes {
-		if isDir {
-			return false, nil
-		}
+	if m.hasIncludes && !isDir {
+		included := false
 		for _, pattern := range m.includes {
 			match, err := pattern.match(lowerRelPath, false)
 			if err != nil {
 				return false, err
 			}
 			if match {
-				return false, nil
+				included = true
+				break
 			}
 		}
-		return true, nil
+		if !included {
+			return true, nil
+		}
 	}
 
 	for _, pattern := range m.excludes {
