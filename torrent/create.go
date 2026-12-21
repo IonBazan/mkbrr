@@ -255,6 +255,7 @@ func generateRandomString() (string, error) {
 type createTorrentOptions struct {
 	pieceLengthBytes int64
 	pieceReuse       *pieceReuse
+	batch            bool
 }
 
 // CreateTorrent creates a new torrent file from the given options.
@@ -673,6 +674,7 @@ func createTorrent(ctx context.Context, opts CreateOptions, internalOpts createT
 		// Use default display when no callback is provided
 		defaultDisplay := NewDisplay(NewFormatter(opts.Verbose || opts.InfoOnly))
 		defaultDisplay.SetQuiet(opts.Quiet || opts.InfoOnly)
+		defaultDisplay.SetBatch(internalOpts.batch)
 		display = defaultDisplay
 	}
 
@@ -720,7 +722,7 @@ func Create(opts CreateOptions) (*TorrentInfo, error) {
 // CreateContext is Create that stops when ctx is done, as CreateTorrentContext
 // describes. A stop never creates or changes the file at the output path.
 func CreateContext(ctx context.Context, opts CreateOptions) (*TorrentInfo, error) {
-	t, torrentInfo, err := createRun(ctx, opts)
+	t, torrentInfo, err := createRun(ctx, opts, createTorrentOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -739,7 +741,7 @@ func CreateContext(ctx context.Context, opts CreateOptions) (*TorrentInfo, error
 	return torrentInfo, nil
 }
 
-func createRun(ctx context.Context, opts CreateOptions) (*Torrent, *TorrentInfo, error) {
+func createRun(ctx context.Context, opts CreateOptions, internalOpts createTorrentOptions) (*Torrent, *TorrentInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -753,7 +755,7 @@ func createRun(ctx context.Context, opts CreateOptions) (*Torrent, *TorrentInfo,
 		return nil, nil, err
 	}
 
-	t, seasonInfo, err := createTorrent(ctx, opts, createTorrentOptions{})
+	t, seasonInfo, err := createTorrent(ctx, opts, internalOpts)
 	if err != nil {
 		return nil, nil, err
 	}

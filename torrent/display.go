@@ -47,9 +47,9 @@ func (d *Display) SetQuiet(quiet bool) {
 }
 
 func (d *Display) ShowProgress(total int) {
-	// Progress bar needs explicit quiet check because it writes directly to the terminal,
+	// Progress bar needs explicit batch and quiet checks because it writes directly to the terminal,
 	// bypassing our d.output writer
-	if d.quiet {
+	if d.isBatch || d.quiet {
 		return
 	}
 	fmt.Fprintln(d.output)
@@ -67,7 +67,7 @@ func (d *Display) ShowProgress(total int) {
 }
 
 func (d *Display) UpdateProgress(completed int, hashrate float64) {
-	// Progress bar needs explicit quiet check because it writes directly to the terminal,
+	// Progress bar needs explicit batch and quiet checks because it writes directly to the terminal,
 	// bypassing our d.output writer
 	if d.isBatch || d.quiet {
 		return
@@ -87,7 +87,7 @@ func (d *Display) UpdateProgress(completed int, hashrate float64) {
 
 // ShowFiles displays the list of files being processed and the number of workers used.
 func (d *Display) ShowFiles(files []fileEntry, numWorkers int) {
-	if d.quiet {
+	if d.isBatch || d.quiet {
 		return
 	}
 
@@ -207,9 +207,9 @@ func (d *Display) ShowFiles(files []fileEntry, numWorkers int) {
 }
 
 func (d *Display) FinishProgress() {
-	// Progress bar needs explicit quiet check because it writes directly to the terminal,
+	// Progress bar needs explicit batch and quiet checks because it writes directly to the terminal,
 	// bypassing our d.output writer
-	if d.quiet {
+	if d.isBatch || d.quiet {
 		return
 	}
 	if d.bar != nil {
@@ -417,18 +417,20 @@ func (d *Display) ShowSeasonPackWarnings(info *SeasonPackInfo) {
 	}
 
 	if len(info.MissingEpisodes) > 0 {
-		fmt.Fprintf(d.output, "\n%s %s\n", yellow("Warning:"), "Possible incomplete season pack detected")
-		fmt.Fprintf(d.output, "  %-13s %d\n", label("Season number:"), info.Season)
-		fmt.Fprintf(d.output, "  %-13s %d\n", label("Highest episode number found:"), info.MaxEpisode)
-		fmt.Fprintf(d.output, "  %-13s %d\n", label("Episodes found:"), len(info.Episodes))
+		var b strings.Builder
+		fmt.Fprintf(&b, "\n%s %s\n", yellow("Warning:"), "Possible incomplete season pack detected")
+		fmt.Fprintf(&b, "  %-13s %d\n", label("Season number:"), info.Season)
+		fmt.Fprintf(&b, "  %-13s %d\n", label("Highest episode number found:"), info.MaxEpisode)
+		fmt.Fprintf(&b, "  %-13s %d\n", label("Episodes found:"), len(info.Episodes))
 
 		missingStrs := make([]string, len(info.MissingEpisodes))
 		for i, ep := range info.MissingEpisodes {
 			missingStrs[i] = fmt.Sprintf("episode %d", ep)
 		}
-		fmt.Fprintf(d.output, "  %-13s %s\n", label("Missing:"), strings.Join(missingStrs, ", "))
+		fmt.Fprintf(&b, "  %-13s %s\n", label("Missing:"), strings.Join(missingStrs, ", "))
 
-		fmt.Fprintln(d.output, yellow("\nThis may be an incomplete season pack. Check files before uploading."))
+		fmt.Fprintln(&b, yellow("\nThis may be an incomplete season pack. Check files before uploading."))
+		fmt.Fprint(d.output, b.String())
 	}
 }
 

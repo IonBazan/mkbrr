@@ -111,6 +111,23 @@ func TestProcessBatchModeSucceedsWhenAllJobsPass(t *testing.T) {
 	assert.FileExists(t, goodOutput)
 }
 
+func TestProcessBatchModeHidesPerJobProgress(t *testing.T) {
+	batchFile, goodOutput, _ := writeBatchFixture(t, false)
+
+	var err error
+	stdout, stderr := captureOutput(t, func() {
+		err = processBatchMode(createOptions{batchFile: batchFile}, "test", time.Now())
+	})
+
+	require.NoError(t, err)
+	assert.FileExists(t, goodOutput)
+	assert.Contains(t, stdout, "Batch processing results:")
+	for _, s := range []string{"Concurrency:", "Files being hashed:", "Hashing pieces"} {
+		assert.NotContains(t, stdout, s)
+		assert.NotContains(t, stderr, s)
+	}
+}
+
 // runCreateCommand runs "mkbrr create" with args the way a user does, and resets
 // the create flags afterwards so that the next run starts clean.
 func runCreateCommand(t *testing.T, args ...string) error {

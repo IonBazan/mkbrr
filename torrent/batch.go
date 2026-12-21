@@ -165,7 +165,7 @@ func processJob(job BatchJob, verbose bool, quiet bool, infoOnly bool, version s
 
 	opts.OutputPath = job.Output
 
-	_, info, err := createRun(context.Background(), opts)
+	_, info, err := createRun(context.Background(), opts, createTorrentOptions{batch: true})
 	if err != nil {
 		result.Error = fmt.Errorf("failed to create torrent: %w", err)
 		return result
