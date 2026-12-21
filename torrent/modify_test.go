@@ -1431,3 +1431,47 @@ presets:
 		}
 	})
 }
+
+func TestModifyTorrent_OutputNameFromUnsafeInfoName(t *testing.T) {
+	tests := []struct {
+		infoName string
+		want     string
+	}{
+		{"../../ESCAPED", "modified_ESCAPED.torrent"},
+		{`..\..\ESCAPED`, "modified_ESCAPED.torrent"},
+		{"/abs/ESCAPED", "modified_ESCAPED.torrent"},
+		{"..", "modified_in.torrent"},
+		{"a/", "modified_in.torrent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.infoName, func(t *testing.T) {
+			dir := t.TempDir()
+			src := writeTrackerTorrent(t, dir, "", nil, nil)
+			mi, err := metainfo.LoadFromFile(src)
+			require.NoError(t, err)
+			info, err := mi.UnmarshalInfo()
+			require.NoError(t, err)
+			info.Name = tt.infoName
+			mi.InfoBytes, err = bencode.Marshal(info)
+			require.NoError(t, err)
+			f, err := os.Create(src)
+			require.NoError(t, err)
+			require.NoError(t, mi.Write(f))
+			require.NoError(t, f.Close())
+
+			work := filepath.Join(dir, "work", "sub")
+			require.NoError(t, os.MkdirAll(work, 0o755))
+			t.Chdir(work)
+
+			result, err := ModifyTorrent(src, ModifyOptions{Comment: new("hi"), Version: "test"})
+			require.NoError(t, err)
+			wantDir := "."
+			if tt.want == "modified_in.torrent" {
+				wantDir = dir
+			}
+			assert.Equal(t, filepath.Join(wantDir, tt.want), result.OutputPath)
+			_, err = os.Stat(result.OutputPath)
+			require.NoError(t, err)
+		})
+	}
+}

@@ -1503,3 +1503,22 @@ func TestPrepareCreateContextIgnoresDisappearedTempFile(t *testing.T) {
 	}, createTorrentOptions{})
 	require.Error(t, err)
 }
+
+func TestCreate_RejectsUnsafeName(t *testing.T) {
+	dir := t.TempDir()
+	content := filepath.Join(dir, "file.txt")
+	require.NoError(t, os.WriteFile(content, []byte("unsafe name"), 0o644))
+	t.Chdir(dir)
+
+	for _, name := range []string{" ", ".", "..", "a/b", "../../x", `a\b`, "/abs"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Create(CreateOptions{Path: content, Name: name, Quiet: true})
+			require.ErrorContains(t, err, "invalid torrent name")
+			_, err = PlanCreate(CreateOptions{Path: content, Name: name})
+			require.ErrorContains(t, err, "invalid torrent name")
+		})
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}

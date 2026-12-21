@@ -292,6 +292,9 @@ func prepareCreate(opts CreateOptions, internalOpts createTorrentOptions) (*prep
 }
 
 func prepareCreateContext(ctx context.Context, opts CreateOptions, internalOpts createTorrentOptions) (*preparedCreate, error) {
+	if err := validateName(opts.Name); err != nil {
+		return nil, err
+	}
 	path := filepath.ToSlash(opts.Path)
 	name := opts.Name
 	if name == "" {
@@ -746,6 +749,9 @@ func createRun(ctx context.Context, opts CreateOptions) (*Torrent, *TorrentInfo,
 	if _, err := os.Stat(opts.Path); err != nil {
 		return nil, nil, fmt.Errorf("invalid path %q: %w", opts.Path, err)
 	}
+	if err := validateName(opts.Name); err != nil {
+		return nil, nil, err
+	}
 
 	outputPath := createOutputPath(opts)
 
@@ -932,6 +938,16 @@ func createOutputPath(opts CreateOptions) string {
 		return joinOutputDir(opts.OutputDir, out)
 	}
 	return out
+}
+
+func validateName(name string) error {
+	if name == "" {
+		return nil
+	}
+	if strings.TrimSpace(name) == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid torrent name %q: use a single file or folder name without / or \\", name)
+	}
+	return nil
 }
 
 func defaultTorrentFilename(opts CreateOptions) string {

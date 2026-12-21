@@ -22,7 +22,7 @@ import CommonEntropy from '/snippets/common-entropy.mdx';
 </ParamField>
 
 <ParamField query="--name" type="string">
-  Set torrent name (default: source filename).
+  Set torrent name (default: source filename). The name must be a single file or folder name: mkbrr rejects `.`, `..`, a blank name, and a name with `/` or `\`.
 </ParamField>
 
 <ParamField query="--output, -o" type="string">

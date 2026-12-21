@@ -182,8 +182,10 @@ func prepareModifyLoadedTorrent(path string, mi *metainfo.MetaInfo, opts ModifyO
 	metaInfoName := cmp.Or(opts.Name, originalMetaInfoName)
 
 	basePath := path
-	if opts.OutputPattern == "" && originalMetaInfoName != "" {
-		basePath = originalMetaInfoName + ".torrent"
+	if opts.OutputPattern == "" {
+		if base := safeBaseName(originalMetaInfoName); base != "" {
+			basePath = base + ".torrent"
+		}
 	}
 
 	outputDir := resolution.OutputDir.Value
@@ -418,4 +420,13 @@ func normalizeModifyPath(path string) string {
 		abs = filepath.Clean(path)
 	}
 	return strings.ToLower(pathKey(filepath.Join(resolveExistingDir(filepath.Dir(abs)), filepath.Base(abs))))
+}
+
+func safeBaseName(name string) string {
+	name = strings.ReplaceAll(name, `\`, "/")
+	base := name[strings.LastIndex(name, "/")+1:]
+	if base == "." || !filepath.IsLocal(base) {
+		return ""
+	}
+	return base
 }
