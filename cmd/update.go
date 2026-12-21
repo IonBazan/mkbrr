@@ -59,7 +59,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("could not locate executable path: %w", err)
 	}
 
-	if err := selfupdate.UpdateTo(cmd.Context(), latest.AssetURL, latest.AssetName, exe); err != nil {
+	if err := updater.UpdateTo(cmd.Context(), latest, exe); err != nil {
 		return fmt.Errorf("error occurred while updating binary: %w", err)
 	}
 
@@ -76,7 +76,20 @@ func newCLIUpdater(cfg selfupdate.Config) (*selfupdate.Updater, error) {
 		cfg.Source = source
 	}
 	cfg.Source = cliReleaseSource{cfg.Source}
+	cfg.Validator = releaseChecksumValidator{}
 	return selfupdate.NewUpdater(cfg)
+}
+
+type releaseChecksumValidator struct{}
+
+func (releaseChecksumValidator) Validate(filename string, release, asset []byte) error {
+	return new(selfupdate.ChecksumValidator).Validate(filename, release, asset)
+}
+
+// Matches the checksum name_template in .goreleaser.yml.
+func (releaseChecksumValidator) GetValidationAssetName(releaseFilename string) string {
+	version, _, _ := strings.Cut(strings.TrimPrefix(releaseFilename, "mkbrr_"), "_")
+	return "mkbrr_" + version + "_checksums.txt"
 }
 
 type cliReleaseSource struct {

@@ -4,9 +4,16 @@
 package cmd
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,6 +22,7 @@ import (
 
 type fakeReleaseSource struct {
 	releases []selfupdate.SourceRelease
+	files    map[string][]byte
 	err      error
 }
 
@@ -22,8 +30,15 @@ func (s fakeReleaseSource) ListReleases(context.Context, selfupdate.Repository) 
 	return s.releases, s.err
 }
 
-func (s fakeReleaseSource) DownloadReleaseAsset(context.Context, *selfupdate.Release, int64) (io.ReadCloser, error) {
-	return nil, errors.New("fake source does not download")
+func (s fakeReleaseSource) DownloadReleaseAsset(_ context.Context, _ *selfupdate.Release, assetID int64) (io.ReadCloser, error) {
+	for _, release := range s.releases {
+		for _, asset := range release.GetAssets() {
+			if data, ok := s.files[asset.GetName()]; ok && asset.GetID() == assetID {
+				return io.NopCloser(bytes.NewReader(data)), nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("fake source has no asset %d", assetID)
 }
 
 func fakeRelease(id int64, tag string, assetNames ...string) *selfupdate.HttpRelease {
@@ -103,4 +118,106 @@ func TestCLIUpdaterReturnsSourceError(t *testing.T) {
 	if _, _, err := updater.DetectLatest(t.Context(), selfupdate.ParseSlug("autobrr/mkbrr")); !errors.Is(err, sourceErr) {
 		t.Errorf("DetectLatest error = %v, want %v", err, sourceErr)
 	}
+}
+
+func TestCLIUpdaterFindsChecksumsFile(t *testing.T) {
+	source := fakeReleaseSource{releases: []selfupdate.SourceRelease{fakeRelease(1, "v1.29.0", releaseAssetNames...)}}
+	updater, err := newCLIUpdater(selfupdate.Config{Source: source, OS: "linux", Arch: "amd64"})
+	if err != nil {
+		t.Fatalf("newCLIUpdater: %v", err)
+	}
+	latest, found, err := updater.DetectLatest(t.Context(), selfupdate.ParseSlug("autobrr/mkbrr"))
+	if err != nil || !found {
+		t.Fatalf("DetectLatest: found=%v err=%v", found, err)
+	}
+	if want := "https://example.invalid/v1.29.0/mkbrr_1.29.0_checksums.txt"; latest.ValidationAssetURL != want {
+		t.Errorf("validation asset = %q, want %q", latest.ValidationAssetURL, want)
+	}
+}
+
+func TestCLIUpdaterFailsWithoutChecksumsFile(t *testing.T) {
+	var names []string
+	for _, name := range releaseAssetNames {
+		if !strings.HasSuffix(name, "_checksums.txt") {
+			names = append(names, name)
+		}
+	}
+	source := fakeReleaseSource{releases: []selfupdate.SourceRelease{fakeRelease(1, "v1.29.0", names...)}}
+	updater, err := newCLIUpdater(selfupdate.Config{Source: source, OS: "linux", Arch: "amd64"})
+	if err != nil {
+		t.Fatalf("newCLIUpdater: %v", err)
+	}
+	if _, _, err := updater.DetectLatest(t.Context(), selfupdate.ParseSlug("autobrr/mkbrr")); !errors.Is(err, selfupdate.ErrValidationAssetNotFound) {
+		t.Errorf("DetectLatest error = %v, want %v", err, selfupdate.ErrValidationAssetNotFound)
+	}
+}
+
+func TestCLIUpdaterVerifiesChecksum(t *testing.T) {
+	const archiveName = "mkbrr_1.29.0_linux_x86_64.tar.gz"
+	archive := tarGzip(t, "mkbrr", []byte("new binary"))
+
+	tests := []struct {
+		name     string
+		checksum [sha256.Size]byte
+		wantErr  error
+		want     string
+	}{
+		{"match", sha256.Sum256(archive), nil, "new binary"},
+		{"mismatch", sha256.Sum256([]byte("tampered")), selfupdate.ErrChecksumValidationFailed, "old binary"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := fakeReleaseSource{
+				releases: []selfupdate.SourceRelease{fakeRelease(1, "v1.29.0", releaseAssetNames...)},
+				files: map[string][]byte{
+					archiveName:                  archive,
+					"mkbrr_1.29.0_checksums.txt": fmt.Appendf(nil, "%x  %s\n", tt.checksum, archiveName),
+				},
+			}
+			updater, err := newCLIUpdater(selfupdate.Config{Source: source, OS: "linux", Arch: "amd64"})
+			if err != nil {
+				t.Fatalf("newCLIUpdater: %v", err)
+			}
+			latest, found, err := updater.DetectLatest(t.Context(), selfupdate.ParseSlug("autobrr/mkbrr"))
+			if err != nil || !found {
+				t.Fatalf("DetectLatest: found=%v err=%v", found, err)
+			}
+
+			exe := filepath.Join(t.TempDir(), "mkbrr")
+			if err := os.WriteFile(exe, []byte("old binary"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			err = updater.UpdateTo(t.Context(), latest, exe)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdateTo error = %v, want %v", err, tt.wantErr)
+			}
+			got, err := os.ReadFile(exe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("binary = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func tarGzip(t *testing.T, name string, content []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(content))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

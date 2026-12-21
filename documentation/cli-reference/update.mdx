@@ -3,6 +3,8 @@ title: update
 description: 'Update mkbrr to the latest version from GitHub.'
 ---
 
+mkbrr checks the downloaded archive against the release's SHA-256 checksums file before it replaces the binary. If the checksums file is missing or the checksum does not match, the update stops.
+
 ## Usage
 
 ```bash
